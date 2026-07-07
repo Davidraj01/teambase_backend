@@ -1,0 +1,65 @@
+const express = require("express");
+const Message = require("../models/Message");
+const User = require("../models/User");
+const Notification = require("../models/Notification");
+const { protect, teamAccess } = require("../middleware/auth");
+
+const router = express.Router();
+router.use(protect);
+
+// ── GET /api/messages/:teamId ─────────────────────────────────
+router.get("/:teamId", teamAccess, async (req, res) => {
+  try {
+    const messages = await Message.find({ teamId: req.params.teamId })
+      .populate("from", "name avatar role teamId")
+      .sort({ createdAt: 1 })
+      .limit(200);
+    res.json(messages);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// ── POST /api/messages ────────────────────────────────────────
+router.post("/", async (req, res) => {
+  try {
+    const { teamId, text } = req.body;
+    if (!teamId || !text?.trim())
+      return res.status(400).json({ message: "teamId and text required." });
+
+    // members can only message their own team
+    if (req.user.role !== "admin" && req.user.teamId !== teamId)
+      return res.status(403).json({ message: "Access denied." });
+
+    const msg = await Message.create({ teamId, from: req.user._id, text: text.trim() });
+    const populated = await msg.populate("from", "name avatar role teamId");
+
+    // If admin posted, notify all active members of the team
+    if (req.user.role === "admin") {
+      try {
+        const members = await User.find({ teamId, isActive: true, role: "member" }).select("_id");
+        if (members.length) {
+          const notes = members.map(m => ({
+            user: m._id,
+            type: "message",
+            title: "New team message",
+            body: `${req.user.name}: ${text.trim().slice(0,120)}`,
+            refId: msg._id,
+            teamId
+          }));
+          await Notification.insertMany(notes);
+          const { sendNotificationToUser } = require("../utils/webpush");
+          for (const n of notes) {
+            sendNotificationToUser(n.user, { title: n.title, body: n.body, url: `/teams/${n.teamId}` });
+          }
+        }
+      } catch (e) { console.error("Failed to create notifications:", e.message); }
+    }
+
+    res.status(201).json(populated);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+module.exports = router;
