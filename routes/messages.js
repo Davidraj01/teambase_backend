@@ -49,8 +49,9 @@ router.post("/", async (req, res) => {
           }));
           await Notification.insertMany(notes);
           const { sendNotificationToUser } = require("../utils/webpush");
+          const targetUrl = `/?view=chat&teamId=${encodeURIComponent(teamId)}&openNotifications=1`;
           for (const n of notes) {
-            sendNotificationToUser(n.user, { title: n.title, body: n.body, url: `/teams/${n.teamId}` });
+            sendNotificationToUser(n.user, { title: n.title, body: n.body, url: targetUrl });
           }
         }
       } catch (e) { console.error("Failed to create notifications:", e.message); }

@@ -52,8 +52,9 @@ router.post("/", adminOnly, async (req, res) => {
       if (notes.length) {
         await Notification.insertMany(notes);
         const { sendNotificationToUser } = require("../utils/webpush");
+        const targetUrl = `/?view=tasks&teamId=${encodeURIComponent(teamId)}&openNotifications=1`;
         for (const n of notes) {
-          sendNotificationToUser(n.user, { title: n.title, body: n.body, url: `/tasks/${n.refId}` });
+          sendNotificationToUser(n.user, { title: n.title, body: n.body, url: targetUrl });
         }
       }
     } catch (e) { console.error("Failed to create task notifications:", e.message); }
